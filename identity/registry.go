@@ -239,6 +239,36 @@ func (r *Registry) Members(kind, uid string, at time.Time) []Instance {
 	return result
 }
 
+// MembersOverlapping returns every instance of the workload whose lifetime
+// intersects the half-open window [start, end). Unlike Members, which selects
+// by a single instant, this keeps members that scaled in or out inside the
+// window visible so their expected time and gaps can be accounted for.
+func (r *Registry) MembersOverlapping(kind, uid string, start, end time.Time) []Instance {
+	if !end.After(start) {
+		return nil
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	var set map[InstanceKey]struct{}
+	switch kind {
+	case "pod":
+		set = r.byPod[uid]
+	case "controller":
+		set = r.byControl[uid]
+	default:
+		return nil
+	}
+	result := make([]Instance, 0, len(set))
+	for key := range set {
+		in := r.byKey[key]
+		if in.StartedAt.Before(end) && (in.FinishedAt == nil || in.FinishedAt.After(start)) {
+			result = append(result, in)
+		}
+	}
+	sort.Slice(result, func(a, b int) bool { return result[a].Key.String() < result[b].Key.String() })
+	return result
+}
+
 func (r *Registry) Version() uint64 {
 	r.mu.RLock()
 	defer r.mu.RUnlock()

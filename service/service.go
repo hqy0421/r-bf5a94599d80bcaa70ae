@@ -164,7 +164,7 @@ func (s *Service) Ingest(batch sampler.Batch) (IngestReport, error) {
 				return report, err
 			}
 		} else if decision.Advanced && decision.Reason != "" {
-			s.Aggregate.NoteRejected(sample.Instance)
+			s.Aggregate.NoteRejected(sample.Instance, sample.ClusterTime, string(decision.Reason), decision.Detail, sample.Uncertainty)
 			if err := s.Catalog.PutRejected(context.Background(), sample.Instance, sample.Raw.Sequence, string(decision.Reason), decision.Detail, sample.ClusterTime); err != nil {
 				return report, err
 			}

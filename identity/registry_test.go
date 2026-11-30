@@ -60,6 +60,46 @@ func TestRegistryRejectsOverlappingLifetimeAndStaleRebind(t *testing.T) {
 	}
 }
 
+func TestMembersOverlappingSelectsByLifetime(t *testing.T) {
+	registry := NewRegistry()
+	base := time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC)
+	finish := func(at time.Time) *time.Time { return &at }
+	cases := []struct {
+		cgroup uint64
+		start  time.Time
+		finish *time.Time
+		in     bool
+	}{
+		{1, base, finish(base.Add(30 * time.Second)), true},      // scaled out mid-window
+		{2, base.Add(30 * time.Second), nil, true},                // scaled in mid-window
+		{3, base.Add(-time.Minute), finish(base), false},          // ends exactly at window start
+		{4, base.Add(time.Minute), nil, false},                    // starts exactly at window end
+		{5, base.Add(2 * time.Minute), nil, false},                // entirely after the window
+		{6, base.Add(-time.Minute), finish(base.Add(-30 * time.Second)), false}, // entirely before
+		{7, base.Add(-time.Minute), nil, true},                    // spans the whole window
+	}
+	for _, tc := range cases {
+		in := testInstance("node-a", tc.cgroup, 1, tc.start, "pod-a", "ctl-a")
+		in.FinishedAt = tc.finish
+		if _, _, err := registry.Register(in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	members := registry.MembersOverlapping("controller", "ctl-a", base, base.Add(time.Minute))
+	got := make(map[uint64]bool)
+	for _, member := range members {
+		got[member.Key.CgroupID] = true
+	}
+	for _, tc := range cases {
+		if got[tc.cgroup] != tc.in {
+			t.Fatalf("cgroup %d membership=%v want %v", tc.cgroup, got[tc.cgroup], tc.in)
+		}
+	}
+	if len(members) != 3 {
+		t.Fatalf("got %d members, want 3", len(members))
+	}
+}
+
 func TestRegistrySnapshotRoundTripPreservesMembership(t *testing.T) {
 	registry := NewRegistry()
 	start := time.Now().UTC().Add(-time.Minute)

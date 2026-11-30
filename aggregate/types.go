@@ -56,12 +56,26 @@ type MemberEvidence struct {
 	First             time.Time            `json:"first,omitempty"`
 	Last              time.Time            `json:"last,omitempty"`
 	Gaps              []Gap                `json:"gaps,omitempty"`
+	Rejected          []RejectedInterval   `json:"rejected,omitempty"`
 }
 
 type Gap struct {
 	Start  time.Time `json:"start"`
 	End    time.Time `json:"end"`
 	Reason string    `json:"reason"`
+}
+
+// RejectedInterval is one piece of window-local evidence that could not
+// contribute to coverage: either a stored interval whose reliability check
+// failed (ID set, span clipped to the window) or a sample the delta engine
+// refused (ID empty, Start == End at the rejected sample time).
+type RejectedInterval struct {
+	ID          string        `json:"id,omitempty"`
+	Start       time.Time     `json:"start"`
+	End         time.Time     `json:"end"`
+	Reason      string        `json:"reason"`
+	Detail      string        `json:"detail,omitempty"`
+	Uncertainty time.Duration `json:"uncertainty,omitempty"`
 }
 
 type ResultStatus string

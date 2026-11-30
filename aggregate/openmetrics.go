@@ -33,25 +33,33 @@ func WriteOpenMetrics(writer io.Writer, result Result, options ExportOptions) er
 	millis := timestamp.UnixMilli()
 	buffer := bufio.NewWriter(writer)
 	labels := map[string]string{"kind": string(result.Kind), "uid": result.UID, "status": string(result.Status)}
-	metrics := []struct {
+	type metric struct {
 		name, help, kind string
 		value            float64
-	}{
-		{"cpu_usage_seconds", "Cumulative CPU time assigned to the workload window.", "counter", float64(result.CPUUsageNanos) / float64(time.Second)},
-		{"cpu_average_cores", "Average CPU cores over expected member time.", "gauge", result.AverageCPUCores},
-		{"memory_last_bytes", "Sum of last observed member memory.", "gauge", float64(result.MemoryLastBytes)},
-		{"memory_peak_bytes", "Sum of member peak memory in the window.", "gauge", float64(result.MemoryPeakBytes)},
-		{"oom_events_total", "OOM event increments in accepted intervals.", "counter", float64(result.OOMEvents)},
-		{"coverage_ratio", "Reliable covered member time divided by expected member time.", "gauge", result.Coverage},
-		{"expected_members", "Members expected in the query window.", "gauge", float64(result.ExpectedMembers)},
-		{"observed_members", "Members with at least one interval.", "gauge", float64(result.ObservedMembers)},
-		{"max_clock_uncertainty_seconds", "Largest accepted interval clock uncertainty.", "gauge", result.MaxUncertainty.Seconds()},
 	}
-	for _, metric := range metrics {
-		name := prefix + "_" + metric.name
-		fmt.Fprintf(buffer, "# HELP %s %s\n", name, metric.help)
-		fmt.Fprintf(buffer, "# TYPE %s %s\n", name, metric.kind)
-		fmt.Fprintf(buffer, "%s%s %s %d\n", name, formatLabels(labels), strconv.FormatFloat(metric.value, 'g', -1, 64), millis)
+	var metrics []metric
+	if result.Status != StatusInsufficient {
+		// Aggregate values are exported only when the result met the requested
+		// coverage; below the threshold the numbers are withheld, not charted.
+		metrics = append(metrics,
+			metric{"cpu_usage_seconds", "Cumulative CPU time assigned to the workload window.", "counter", float64(result.CPUUsageNanos) / float64(time.Second)},
+			metric{"cpu_average_cores", "Average CPU cores over expected member time.", "gauge", result.AverageCPUCores},
+			metric{"memory_last_bytes", "Sum of last observed member memory.", "gauge", float64(result.MemoryLastBytes)},
+			metric{"memory_peak_bytes", "Sum of member peak memory in the window.", "gauge", float64(result.MemoryPeakBytes)},
+			metric{"oom_events_total", "OOM event increments in accepted intervals.", "counter", float64(result.OOMEvents)},
+		)
+	}
+	metrics = append(metrics,
+		metric{"coverage_ratio", "Reliable covered member time divided by expected member time.", "gauge", result.Coverage},
+		metric{"expected_members", "Members expected in the query window.", "gauge", float64(result.ExpectedMembers)},
+		metric{"observed_members", "Members with at least one interval.", "gauge", float64(result.ObservedMembers)},
+		metric{"max_clock_uncertainty_seconds", "Largest accepted interval clock uncertainty.", "gauge", result.MaxUncertainty.Seconds()},
+	)
+	for _, m := range metrics {
+		name := prefix + "_" + m.name
+		fmt.Fprintf(buffer, "# HELP %s %s\n", name, m.help)
+		fmt.Fprintf(buffer, "# TYPE %s %s\n", name, m.kind)
+		fmt.Fprintf(buffer, "%s%s %s %d\n", name, formatLabels(labels), strconv.FormatFloat(m.value, 'g', -1, 64), millis)
 	}
 	if options.IncludeMembers {
 		for _, member := range result.Members {

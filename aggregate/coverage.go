@@ -57,7 +57,11 @@ func unionDuration(intervals []delta.Interval, start, end time.Time) (time.Durat
 	return total, gaps
 }
 
-func overlapLifetime(start, end, instanceStart time.Time, instanceEnd *time.Time) time.Duration {
+// lifetimeBounds clips the query window [start, end) to the member lifetime
+// [instanceStart, instanceEnd). The result is the only span in which the
+// member is expected to produce samples; the boolean is false when the
+// lifetime does not intersect the window at all.
+func lifetimeBounds(start, end, instanceStart time.Time, instanceEnd *time.Time) (time.Time, time.Time, bool) {
 	left := start
 	if instanceStart.After(left) {
 		left = instanceStart
@@ -67,7 +71,7 @@ func overlapLifetime(start, end, instanceStart time.Time, instanceEnd *time.Time
 		right = *instanceEnd
 	}
 	if !right.After(left) {
-		return 0
+		return time.Time{}, time.Time{}, false
 	}
-	return right.Sub(left)
+	return left, right, true
 }

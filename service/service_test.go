@@ -77,3 +77,47 @@ func TestInjectedCrashLeavesReplayableLog(t *testing.T) {
 		t.Fatalf("expected clock, identity and samples, got %d", len(frames))
 	}
 }
+
+func TestQueryListsRejectedSampleEvidence(t *testing.T) {
+	svc, base := setupService(t)
+	// Sequence jumps from 2 to 4: the delta engine refuses the pair and the
+	// aggregate engine must surface the rejection inside the query window.
+	report, err := svc.Ingest(batch(base, "b1", 1, 0, uint64(time.Second)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Intervals) != 2 || !report.Intervals[1].Accepted {
+		t.Fatalf("unexpected report %#v", report)
+	}
+	gapped, err := svc.Ingest(batch(base, "b2", 4, uint64(3*time.Second), uint64(4*time.Second)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(gapped.Intervals) != 2 || gapped.Intervals[0].Accepted || gapped.Intervals[0].Reason != "sequence_gap" {
+		t.Fatalf("expected sequence gap rejection, got %#v", gapped.Intervals)
+	}
+	result, err := svc.Query(aggregate.Query{Kind: aggregate.QueryController, UID: "ctl-a", Start: base, End: base.Add(4 * time.Second), MinCoverage: 0.9})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Status != aggregate.StatusInsufficient {
+		t.Fatalf("expected insufficient coverage, got %#v", result)
+	}
+	if result.CPUUsageNanos != 0 || result.AverageCPUCores != 0 {
+		t.Fatalf("numbers must be withheld below threshold: %#v", result)
+	}
+	if len(result.Members) != 1 {
+		t.Fatalf("members %#v", result.Members)
+	}
+	member := result.Members[0]
+	if member.RejectedIntervals != 1 || len(member.Rejected) != 1 {
+		t.Fatalf("rejected evidence %#v", member)
+	}
+	rejected := member.Rejected[0]
+	if rejected.Reason != "sequence_gap" || !rejected.Start.Equal(base.Add(3*time.Second)) {
+		t.Fatalf("rejection detail %#v", rejected)
+	}
+	if len(member.Gaps) == 0 {
+		t.Fatal("expected per-member gaps to explain the shortfall")
+	}
+}

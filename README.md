@@ -7,7 +7,7 @@ MetricFerry turns cumulative cgroup CPU counters and memory snapshots into workl
 - `identity` registers concrete cgroup lifetimes and stable Pod/controller UIDs.
 - `sampler` calibrates node clocks, accepts idempotent batches, reads cgroup v2 fixtures, and writes checksum-protected binary frames.
 - `delta` refuses cross-generation, reset, uncertain, gapped, or impossible intervals before computing CPU rates.
-- `aggregate` clips intervals to a query window and returns per-member coverage evidence.
+- `aggregate` clips intervals to a query window, measures coverage against each member's actual lifetime inside the window, and returns per-member coverage evidence.
 - `history` combines atomic JSON checkpoints, a SQLite interval catalog, v1 migration, retention plans, and corrupt-tail quarantine.
 - `api` exposes registration, ingest, metrics, checkpoints, log inspection, and diagnostics.
 
@@ -31,7 +31,7 @@ GET /v1/metrics/controller/{controller-uid}?start=...&end=...&min_coverage=0.8
 GET /v1/metrics/pod/{pod-uid}?start=...&end=...&min_coverage=1
 ```
 
-`complete` means every expected member lifetime in the window has reliable interval coverage. `partial` meets the requested threshold but contains a gap. `insufficient_coverage` is returned with HTTP 422 and reasons; a number is not silently promoted to a reliable metric.
+Membership is selected by lifetime overlap with the window, so members that scaled in or out mid-window still carry their expected share; expected time never extends outside a member's registered lifetime, and overlapping intervals are merged before coverage is counted. `complete` means every expected member lifetime in the window has reliable interval coverage. `partial` meets the requested threshold but contains a gap. `insufficient_coverage` is returned with HTTP 422 and reasons; aggregate values are withheld rather than silently promoted to a reliable metric, and each member lists its expected lifetime, gaps, clock uncertainty, and rejected intervals.
 
 ## Persistence and recovery
 
